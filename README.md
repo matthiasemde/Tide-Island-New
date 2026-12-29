@@ -41,12 +41,78 @@ If you keep an eye on every megabyte in htop, this version is for you.
 
 ### Requirements
 
-- A **Wayland** session (any Wayland compositor or window manager)
+- A **Wayland** compositor supporting `zwlr_layer_shell_v1` (for example Niri or Sway)
 - **CMake** and a C++ compiler
 - A GPU with Vulkan or OpenGL ES support
 - Qt 6.5+ with Qml (only for settings application)
 
 ### Build and run
+
+#### Nix and Home Manager (x86_64-linux)
+
+The flake builds the GLES executable and its resources, without Vulkan, the Qt settings editor or the
+Spotify installer. From the checkout, run `nix build` to build it or `nix run` to start it on Wayland.
+`nix flake check` also checks the package, compares the application's defaults with the module's JSON,
+and builds a test Home Manager generation **without activating it**.
+
+Add this input to your configuration flake:
+
+```nix
+inputs.tide-island.url = "github:matthiasemde/Tide-Island-New";
+```
+
+Import the module in your Home Manager configuration (with `inputs` in scope, for example via
+`home-manager.extraSpecialArgs = { inherit inputs; };` on NixOS):
+
+```nix
+{
+  imports = [ inputs.tide-island.homeManagerModules.default ];
+  services.tide-island-new = {
+    enable = true;
+    settings = {
+      twenty_four_h = true;
+      fps = 60;
+    };
+    compositorSettings.niri.anchor_top = 8;
+  };
+}
+```
+
+Back up and move aside existing `~/.config/Tide Island/config*.json` files before the first switch.
+Home Manager owns the read-only `config.json` fallback and `config_<name>.json` files because Tide
+only copies the fallback on first use. Overrides inherit shared settings; lists replace shared lists.
+Use lowercase names from Tide's detector (such as `niri`, `sway`, `hyprland` or `kwin`).
+Keep secrets out of these files: they are stored in the Nix store.
+
+The user service starts with `graphical-session.target` when the systemd user manager has
+`WAYLAND_DISPLAY`. Set `autostart = false;` to start it manually. After switching, run these
+inside the Wayland session to reload settings and check startup:
+
+```bash
+systemctl --user restart tide-island-new
+systemctl --user status tide-island-new
+journalctl --user -u tide-island-new -b
+```
+
+If the service was skipped, check `systemctl --user show-environment | grep WAYLAND_DISPLAY`.
+For a compositor that doesn't import its environment, run `systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`
+from its startup script before starting the unit. If it doesn't activate `graphical-session.target`,
+start the unit explicitly there. On Niri, also check `NIRI_SOCKET` and verify autostart after logging back in.
+
+#### Rootless preview over X11/RDP
+
+With Nix installed, open a terminal **inside the remote desktop** as your normal user. From the checkout:
+
+```bash
+echo "$DISPLAY"  # must be set
+nix --extra-experimental-features 'nix-command flakes' run .#test-x11
+```
+
+This opens a nested Sway window on X11. Sway provides Wayland and layer shell; Tide uses Mesa software
+rendering and a temporary home. No root access, host compositor change or Home Manager switch is needed.
+Check that the island appears, responds to clicks and shows its icons. Press **Ctrl+Shift+Q** in Sway
+to quit. If the window is empty, check the launching terminal for EGL or Wayland errors.
+This tests rendering and input, not your real configuration, hardware acceleration, Niri IPC or login service.
 
 #### For Arch:
 
